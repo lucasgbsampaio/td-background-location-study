@@ -38,6 +38,13 @@ type RepositoryDependencies = {
   createId: () => string;
 };
 
+export type Diagnostic = {
+  id: number;
+  source: string;
+  message: string;
+  occurredAtMs: number;
+};
+
 export class ActiveSessionError extends Error {
   constructor() {
     super('Já existe uma sessão de coleta em andamento.');
@@ -111,6 +118,12 @@ export function createSessionRepository(
       );
       CREATE INDEX IF NOT EXISTS idx_samples_session_time
         ON location_samples(session_id, captured_at_ms);
+      CREATE TABLE IF NOT EXISTS diagnostics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        message TEXT NOT NULL,
+        occurred_at_ms INTEGER NOT NULL
+      );
     `);
   };
 
@@ -204,6 +217,33 @@ export function createSessionRepository(
     await database.run('DELETE FROM sessions WHERE id = ?', [sessionId]);
   };
 
+  const recordDiagnostic = async (
+    source: string,
+    message: string,
+    occurredAtMs = now(),
+  ) => {
+    await database.run(
+      `INSERT INTO diagnostics (source, message, occurred_at_ms)
+       VALUES (?, ?, ?)`,
+      [source, message, occurredAtMs],
+    );
+  };
+
+  const listDiagnostics = async (): Promise<Diagnostic[]> => {
+    const rows = await database.getAll<{
+      id: number;
+      source: string;
+      message: string;
+      occurred_at_ms: number;
+    }>('SELECT * FROM diagnostics ORDER BY occurred_at_ms ASC, id ASC');
+    return rows.map((row) => ({
+      id: row.id,
+      source: row.source,
+      message: row.message,
+      occurredAtMs: row.occurred_at_ms,
+    }));
+  };
+
   return {
     initialize,
     createSession,
@@ -212,6 +252,8 @@ export function createSessionRepository(
     getActiveSession,
     listSamples,
     deleteSession,
+    recordDiagnostic,
+    listDiagnostics,
   };
 }
 
@@ -251,4 +293,8 @@ export async function listSamples(sessionId: string) {
 
 export async function deleteSession(sessionId: string) {
   return (await getSessionRepository()).deleteSession(sessionId);
+}
+
+export async function recordDiagnostic(source: string, message: string) {
+  return (await getSessionRepository()).recordDiagnostic(source, message);
 }

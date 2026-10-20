@@ -126,4 +126,23 @@ describe('sessionRepository', () => {
     await repository.deleteSession(session.id);
     await expect(repository.listSamples(session.id)).resolves.toEqual([]);
   });
+
+  it('records background callback failures without throwing them away', async () => {
+    const { repository } = await makeRepository();
+
+    await repository.recordDiagnostic(
+      'background-location',
+      'Falha de teste',
+      1_792_521_015_000,
+    );
+
+    await expect(repository.listDiagnostics()).resolves.toEqual([
+      {
+        id: 1,
+        source: 'background-location',
+        message: 'Falha de teste',
+        occurredAtMs: 1_792_521_015_000,
+      },
+    ]);
+  });
 });
