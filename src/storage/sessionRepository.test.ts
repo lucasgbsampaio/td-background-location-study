@@ -87,6 +87,14 @@ describe('sessionRepository', () => {
     await expect(reopened.getActiveSession()).resolves.toEqual(created);
   });
 
+  it('loads one session by id for export and returns null when absent', async () => {
+    const { repository } = await makeRepository();
+    const created = await repository.createSession('balanced');
+
+    await expect(repository.getSession(created.id)).resolves.toEqual(created);
+    await expect(repository.getSession('missing')).resolves.toBeNull();
+  });
+
   it('inserts a batch atomically and orders readings by capture time', async () => {
     const { repository } = await makeRepository();
     const session = await repository.createSession('frequent');

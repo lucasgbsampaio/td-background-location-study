@@ -135,6 +135,15 @@ export function createSessionRepository(
     return row ? toSession(row) : null;
   };
 
+  const getSession = async (sessionId: string): Promise<Session | null> => {
+    const row = await database.getFirst<SessionRow>(
+      `SELECT id, profile_id, started_at_ms, ended_at_ms
+       FROM sessions WHERE id = ? LIMIT 1`,
+      [sessionId],
+    );
+    return row ? toSession(row) : null;
+  };
+
   const createSession = async (
     profileId: TrackingProfileId,
   ): Promise<Session> => {
@@ -250,6 +259,7 @@ export function createSessionRepository(
     appendSamples,
     finishSession,
     getActiveSession,
+    getSession,
     listSamples,
     deleteSession,
     recordDiagnostic,
@@ -285,6 +295,10 @@ export async function finishSession(sessionId: string) {
 
 export async function getActiveSession() {
   return (await getSessionRepository()).getActiveSession();
+}
+
+export async function getSession(sessionId: string) {
+  return (await getSessionRepository()).getSession(sessionId);
 }
 
 export async function listSamples(sessionId: string) {
