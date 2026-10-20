@@ -267,8 +267,8 @@ export default function ExperimentScreen() {
           </View>
 
           <Text style={styles.footerNote}>
-            Os intervalos observados podem variar conforme as políticas do Android.
-            Mantenha o aparelho com carga suficiente durante o percurso.
+            As coordenadas ficam somente neste aparelho até a exportação. Os
+            intervalos observados podem variar conforme as políticas do Android.
           </Text>
         </ScrollView>
       </SafeAreaView>

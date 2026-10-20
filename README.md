@@ -1,56 +1,64 @@
-# Welcome to your Expo app 👋
+# Estudo de localização em segundo plano
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Protótipo Android, em React Native/Expo, para comparar três estratégias de amostragem de localização em segundo plano. Cada execução cria uma sessão local, registra coordenadas e estado da bateria em SQLite e permite exportar os dados deliberadamente como CSV.
 
-## Get started
+## Perfis experimentais
 
-1. Install dependencies
+| Perfil | Intervalo solicitado | Distância solicitada | Precisão Expo |
+|---|---:|---:|---|
+| Frequente | 5 s | 0 m | alta |
+| Moderado | 15 s | 10 m | balanceada |
+| Econômico | 60 s | 50 m | balanceada |
 
-   ```bash
-   npm install
-   ```
+Esses valores são parâmetros do piloto. O Android pode agrupar ou atrasar atualizações; por isso o CSV contém o horário real e o intervalo observado entre amostras.
 
-2. Start the app
+## Requisitos
 
-   ```bash
-   npx expo start
-   ```
+- Node.js e npm;
+- Android SDK e Java compatíveis com o Expo SDK 58;
+- Android 13/API 33 para o piloto principal;
+- aparelho com opções do desenvolvedor e depuração USB habilitadas.
 
-In the output, you'll find options to open the app in a
+O Expo Go não executa este caso de localização em segundo plano. Use o build nativo de desenvolvimento.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Verificação automatizada
 
 ```bash
-npm run reset-project
+npm install
+npm test -- --runInBand
+npx expo lint
+npx tsc --noEmit
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Gerar e instalar no Android
 
-### Other setup steps
+```bash
+npx expo prebuild --platform android --clean
+cd android
+./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+O Galaxy A51 usa a arquitetura `arm64-v8a`; limitar o build reduz o APK de desenvolvimento. Para outro aparelho, confirme a ABI com `adb shell getprop ro.product.cpu.abi`.
 
-## Learn more
+Com o cabo conectado, confirme antes que `adb devices -l` mostre o aparelho como `device`. Para desenvolvimento com Metro, volte à raiz e execute `npx expo start --dev-client`.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Uso
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+1. Abra o aplicativo e toque em **Liberar permissões**.
+2. No Android, permita localização precisa durante o uso e depois **Permitir o tempo todo**.
+3. Escolha um perfil e toque em **Iniciar coleta**.
+4. Faça o percurso previsto; o perfil não muda durante a sessão.
+5. Reabra o aplicativo, encerre a coleta e exporte o CSV.
 
-## Join the community
+As coordenadas permanecem no SQLite privado do aplicativo até a ação explícita de exportação. A exclusão exige confirmação.
 
-Join our community of developers creating universal apps.
+O procedimento experimental completo está em [docs/pilot-protocol.md](docs/pilot-protocol.md), e o registro de verificações manuais em [docs/manual-verification.md](docs/manual-verification.md).
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Estrutura relevante
+
+- `src/domain`: tipos, perfis, normalização e CSV;
+- `src/storage`: banco SQLite e repositório transacional;
+- `src/location`: permissões, ciclo da coleta e tarefa em segundo plano;
+- `src/ui`: orquestração da tela;
+- `src/app`: interface e inicialização global da tarefa.
