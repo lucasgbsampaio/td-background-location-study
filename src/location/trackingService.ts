@@ -147,11 +147,11 @@ export function createTrackingService(dependencies: TrackingDependencies) {
   const requestTrackingPermissions = async (): Promise<TrackingReadiness> => {
     const servicesEnabled = await dependencies.location.hasServicesEnabled();
     const taskManagerAvailable = await dependencies.taskManager.isAvailable();
-    const notificationGranted = await dependencies.notifications.request();
     if (!servicesEnabled) {
-      const [foreground, background] = await Promise.all([
+      const [foreground, background, notificationGranted] = await Promise.all([
         dependencies.location.getForegroundPermission(),
         dependencies.location.getBackgroundPermission(),
+        dependencies.notifications.isGranted(),
       ]);
       return toReadiness(
         false,
@@ -162,6 +162,7 @@ export function createTrackingService(dependencies: TrackingDependencies) {
       );
     }
 
+    const notificationGranted = await dependencies.notifications.request();
     const foreground = await dependencies.location.requestForegroundPermission();
     if (foreground.status !== 'granted') {
       return toReadiness(

@@ -22,6 +22,7 @@ const makeDependencies = () => {
   let iosForegroundAccuracy: 'full' | 'reduced' = 'full';
   let backgroundStatus = 'granted';
   let notificationGranted = true;
+  let notificationRequestCount = 0;
   let servicesEnabled = true;
   let started = false;
   let startOptions: Record<string, unknown> | null = null;
@@ -63,7 +64,10 @@ const makeDependencies = () => {
     },
     notifications: {
       isGranted: async () => notificationGranted,
-      request: async () => notificationGranted,
+      request: async () => {
+        notificationRequestCount += 1;
+        return notificationGranted;
+      },
     },
     finishSession: async () => {
       events.push('finish-session');
@@ -82,6 +86,7 @@ const makeDependencies = () => {
     setServicesEnabled: (enabled: boolean) => (servicesEnabled = enabled),
     setNotificationGranted: (granted: boolean) =>
       (notificationGranted = granted),
+    getNotificationRequestCount: () => notificationRequestCount,
     getStartOptions: () => startOptions,
   };
 };
@@ -167,6 +172,7 @@ describe('trackingService', () => {
     const readiness = await service.requestTrackingPermissions();
 
     expect(fixture.events).toEqual([]);
+    expect(fixture.getNotificationRequestCount()).toBe(0);
     expect(readiness.servicesEnabled).toBe(false);
     expect(readiness.ready).toBe(false);
   });
