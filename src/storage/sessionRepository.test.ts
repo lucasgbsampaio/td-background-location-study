@@ -23,10 +23,10 @@ class TestDatabase implements DatabaseConnection {
     return this.native.prepare(sql).all(...params) as T[];
   }
 
-  async transaction<T>(operation: () => Promise<T>) {
+  async transaction<T>(operation: (connection: DatabaseConnection) => Promise<T>) {
     this.native.exec('BEGIN');
     try {
-      const result = await operation();
+      const result = await operation(this);
       this.native.exec('COMMIT');
       return result;
     } catch (error) {
@@ -95,6 +95,17 @@ describe('sessionRepository', () => {
     await expect(repository.getSession('missing')).resolves.toBeNull();
   });
 
+  it('loads the most recently started session after relaunch', async () => {
+    const { repository } = await makeRepository();
+    const created = await repository.createSession('balanced');
+    await repository.finishSession(created.id);
+
+    await expect(repository.getLatestSession()).resolves.toMatchObject({
+      id: created.id,
+      endedAtMs: 1_792_521_000_000,
+    });
+  });
+
   it('inserts a batch atomically and orders readings by capture time', async () => {
     const { repository } = await makeRepository();
     const session = await repository.createSession('frequent');
@@ -108,6 +119,9 @@ describe('sessionRepository', () => {
       sample('earlier', session.id, 1_792_521_005_000),
       sample('later', session.id, 1_792_521_010_000),
     ]);
+    await expect(repository.getLastSampleCapturedAtMs(session.id)).resolves.toBe(
+      1_792_521_010_000,
+    );
   });
 
   it('rolls back the entire batch when one reading violates integrity', async () => {

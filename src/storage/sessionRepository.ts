@@ -144,6 +144,14 @@ export function createSessionRepository(
     return row ? toSession(row) : null;
   };
 
+  const getLatestSession = async (): Promise<Session | null> => {
+    const row = await database.getFirst<SessionRow>(
+      `SELECT id, profile_id, started_at_ms, ended_at_ms
+       FROM sessions ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
+    );
+    return row ? toSession(row) : null;
+  };
+
   const createSession = async (
     profileId: TrackingProfileId,
   ): Promise<Session> => {
@@ -175,7 +183,7 @@ export function createSessionRepository(
   const appendSamples = async (samples: readonly LocationSample[]) => {
     if (samples.length === 0) return;
 
-    await database.transaction(async () => {
+    await database.transaction(async (transaction) => {
       for (const sample of samples) {
         const values: readonly SqlValue[] = [
           sample.id,
@@ -193,7 +201,7 @@ export function createSessionRepository(
           sample.batteryState,
           sample.lowPowerMode === null ? null : Number(sample.lowPowerMode),
         ];
-        await database.run(
+        await transaction.run(
           `INSERT OR IGNORE INTO location_samples (
              id, session_id, profile_id, captured_at_ms, captured_at_iso,
              latitude, longitude, altitude_m, accuracy_m, speed_mps,
@@ -220,6 +228,17 @@ export function createSessionRepository(
       [sessionId],
     );
     return rows.map(toSample);
+  };
+
+  const getLastSampleCapturedAtMs = async (
+    sessionId: string,
+  ): Promise<number | null> => {
+    const row = await database.getFirst<{ captured_at_ms: number }>(
+      `SELECT captured_at_ms FROM location_samples
+       WHERE session_id = ? ORDER BY captured_at_ms DESC, id DESC LIMIT 1`,
+      [sessionId],
+    );
+    return row?.captured_at_ms ?? null;
   };
 
   const deleteSession = async (sessionId: string) => {
@@ -260,7 +279,9 @@ export function createSessionRepository(
     finishSession,
     getActiveSession,
     getSession,
+    getLatestSession,
     listSamples,
+    getLastSampleCapturedAtMs,
     deleteSession,
     recordDiagnostic,
     listDiagnostics,
@@ -301,8 +322,16 @@ export async function getSession(sessionId: string) {
   return (await getSessionRepository()).getSession(sessionId);
 }
 
+export async function getLatestSession() {
+  return (await getSessionRepository()).getLatestSession();
+}
+
 export async function listSamples(sessionId: string) {
   return (await getSessionRepository()).listSamples(sessionId);
+}
+
+export async function getLastSampleCapturedAtMs(sessionId: string) {
+  return (await getSessionRepository()).getLastSampleCapturedAtMs(sessionId);
 }
 
 export async function deleteSession(sessionId: string) {

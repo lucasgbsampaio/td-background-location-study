@@ -7,7 +7,9 @@ export interface DatabaseConnection {
   run(sql: string, params?: readonly SqlValue[]): Promise<void>;
   getFirst<T>(sql: string, params?: readonly SqlValue[]): Promise<T | null>;
   getAll<T>(sql: string, params?: readonly SqlValue[]): Promise<T[]>;
-  transaction<T>(operation: () => Promise<T>): Promise<T>;
+  transaction<T>(
+    operation: (connection: DatabaseConnection) => Promise<T>,
+  ): Promise<T>;
 }
 
 class ExpoDatabaseConnection implements DatabaseConnection {
@@ -29,10 +31,12 @@ class ExpoDatabaseConnection implements DatabaseConnection {
     return this.database.getAllAsync<T>(sql, [...params]);
   }
 
-  async transaction<T>(operation: () => Promise<T>): Promise<T> {
+  async transaction<T>(
+    operation: (connection: DatabaseConnection) => Promise<T>,
+  ): Promise<T> {
     let result: T | undefined;
-    await this.database.withTransactionAsync(async () => {
-      result = await operation();
+    await this.database.withExclusiveTransactionAsync(async (transaction) => {
+      result = await operation(new ExpoDatabaseConnection(transaction));
     });
     return result as T;
   }

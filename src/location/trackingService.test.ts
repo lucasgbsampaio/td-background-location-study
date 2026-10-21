@@ -18,7 +18,10 @@ const activeSession: Session = {
 const makeDependencies = () => {
   const events: string[] = [];
   let foregroundStatus = 'granted';
+  let foregroundAccuracy: 'fine' | 'coarse' | 'none' = 'fine';
+  let iosForegroundAccuracy: 'full' | 'reduced' = 'full';
   let backgroundStatus = 'granted';
+  let notificationGranted = true;
   let servicesEnabled = true;
   let started = false;
   let startOptions: Record<string, unknown> | null = null;
@@ -26,11 +29,19 @@ const makeDependencies = () => {
   const dependencies: TrackingDependencies = {
     location: {
       hasServicesEnabled: async () => servicesEnabled,
-      getForegroundPermission: async () => ({ status: foregroundStatus }),
+      getForegroundPermission: async () => ({
+        status: foregroundStatus,
+        android: { accuracy: foregroundAccuracy },
+        ios: { accuracy: iosForegroundAccuracy, scope: 'always' },
+      }),
       getBackgroundPermission: async () => ({ status: backgroundStatus }),
       requestForegroundPermission: async () => {
         events.push('request-foreground');
-        return { status: foregroundStatus };
+        return {
+          status: foregroundStatus,
+          android: { accuracy: foregroundAccuracy },
+          ios: { accuracy: iosForegroundAccuracy, scope: 'always' },
+        };
       },
       requestBackgroundPermission: async () => {
         events.push('request-background');
@@ -50,6 +61,10 @@ const makeDependencies = () => {
     taskManager: {
       isAvailable: async () => true,
     },
+    notifications: {
+      isGranted: async () => notificationGranted,
+      request: async () => notificationGranted,
+    },
     finishSession: async () => {
       events.push('finish-session');
     },
@@ -59,8 +74,14 @@ const makeDependencies = () => {
     dependencies,
     events,
     setForegroundStatus: (status: string) => (foregroundStatus = status),
+    setForegroundAccuracy: (accuracy: 'fine' | 'coarse' | 'none') =>
+      (foregroundAccuracy = accuracy),
+    setIosForegroundAccuracy: (accuracy: 'full' | 'reduced') =>
+      (iosForegroundAccuracy = accuracy),
     setBackgroundStatus: (status: string) => (backgroundStatus = status),
     setServicesEnabled: (enabled: boolean) => (servicesEnabled = enabled),
+    setNotificationGranted: (granted: boolean) =>
+      (notificationGranted = granted),
     getStartOptions: () => startOptions,
   };
 };
@@ -92,6 +113,50 @@ describe('trackingService', () => {
       foregroundGranted: false,
       backgroundGranted: false,
     });
+  });
+
+  it('rejects approximate foreground location for the experiment', async () => {
+    const fixture = makeDependencies();
+    fixture.setForegroundAccuracy('coarse');
+    const service = createTrackingService(fixture.dependencies);
+
+    const readiness = await service.getTrackingReadiness();
+
+    expect(readiness.foregroundPrecise).toBe(false);
+    expect(readiness.ready).toBe(false);
+  });
+
+  it('rejects an Android permission response without location accuracy', async () => {
+    const fixture = makeDependencies();
+    fixture.setForegroundAccuracy('none');
+    const service = createTrackingService(fixture.dependencies);
+
+    const readiness = await service.getTrackingReadiness();
+
+    expect(readiness.foregroundPrecise).toBe(false);
+    expect(readiness.ready).toBe(false);
+  });
+
+  it('rejects reduced iOS location accuracy for the experiment', async () => {
+    const fixture = makeDependencies();
+    fixture.setIosForegroundAccuracy('reduced');
+    const service = createTrackingService(fixture.dependencies);
+
+    const readiness = await service.getTrackingReadiness();
+
+    expect(readiness.foregroundPrecise).toBe(false);
+    expect(readiness.ready).toBe(false);
+  });
+
+  it('requires notification permission for a visible foreground service', async () => {
+    const fixture = makeDependencies();
+    fixture.setNotificationGranted(false);
+    const service = createTrackingService(fixture.dependencies);
+
+    const readiness = await service.requestTrackingPermissions();
+
+    expect(readiness.notificationGranted).toBe(false);
+    expect(readiness.ready).toBe(false);
   });
 
   it('does not open permission prompts when device location is disabled', async () => {

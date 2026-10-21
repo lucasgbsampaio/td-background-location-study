@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 import { TRACKING_PROFILES } from '../domain/profiles';
 import type { Session } from '../domain/types';
@@ -8,7 +9,15 @@ import { finishSession } from '../storage/sessionRepository';
 export const BACKGROUND_LOCATION_TASK =
   'background-location-study.location-updates';
 
-type PermissionResult = { status: string };
+type PermissionResult = {
+  status: string;
+  canAskAgain?: boolean;
+  android?: { accuracy?: 'fine' | 'coarse' | 'none' };
+  ios?: {
+    accuracy?: 'full' | 'reduced';
+    scope?: 'whenInUse' | 'always' | 'none';
+  };
+};
 
 type LocationGateway = {
   hasServicesEnabled(): Promise<boolean>;
@@ -27,13 +36,19 @@ type LocationGateway = {
 export type TrackingDependencies = {
   location: LocationGateway;
   taskManager: { isAvailable(): Promise<boolean> };
+  notifications: {
+    isGranted(): Promise<boolean>;
+    request(): Promise<boolean>;
+  };
   finishSession(sessionId: string): Promise<void>;
 };
 
 export type TrackingReadiness = {
   servicesEnabled: boolean;
   foregroundGranted: boolean;
+  foregroundPrecise: boolean;
   backgroundGranted: boolean;
+  notificationGranted: boolean;
   taskManagerAvailable: boolean;
   ready: boolean;
 };
@@ -57,43 +72,74 @@ const nativeDependencies: TrackingDependencies = {
     stopUpdates: Location.stopLocationUpdatesAsync,
   },
   taskManager: { isAvailable: TaskManager.isAvailableAsync },
+  notifications: {
+    isGranted: async () =>
+      Platform.OS !== 'android' || Number(Platform.Version) < 33
+        ? true
+        : PermissionsAndroid.check(
+            PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+          ),
+    request: async () =>
+      Platform.OS !== 'android' || Number(Platform.Version) < 33
+        ? true
+        : (await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+          )) === PermissionsAndroid.RESULTS.GRANTED,
+  },
   finishSession,
 };
 
 export function createTrackingService(dependencies: TrackingDependencies) {
   const toReadiness = (
     servicesEnabled: boolean,
-    foregroundStatus: string,
-    backgroundStatus: string,
+    foreground: PermissionResult,
+    background: PermissionResult,
+    notificationGranted: boolean,
     taskManagerAvailable: boolean,
   ): TrackingReadiness => {
-    const foregroundGranted = foregroundStatus === 'granted';
-    const backgroundGranted = backgroundStatus === 'granted';
+    const foregroundGranted = foreground.status === 'granted';
+    const foregroundPrecise =
+      foregroundGranted &&
+      (!foreground.android || foreground.android.accuracy === 'fine') &&
+      (!foreground.ios || foreground.ios.accuracy === 'full');
+    const backgroundGranted = background.status === 'granted';
     return {
       servicesEnabled,
       foregroundGranted,
+      foregroundPrecise,
       backgroundGranted,
+      notificationGranted,
       taskManagerAvailable,
       ready:
         servicesEnabled &&
         foregroundGranted &&
+        foregroundPrecise &&
         backgroundGranted &&
+        notificationGranted &&
         taskManagerAvailable,
     };
   };
 
   const getTrackingReadiness = async (): Promise<TrackingReadiness> => {
-    const [servicesEnabled, foreground, background, taskManagerAvailable] =
+    const [
+      servicesEnabled,
+      foreground,
+      background,
+      taskManagerAvailable,
+      notificationGranted,
+    ] =
       await Promise.all([
         dependencies.location.hasServicesEnabled(),
         dependencies.location.getForegroundPermission(),
         dependencies.location.getBackgroundPermission(),
         dependencies.taskManager.isAvailable(),
+        dependencies.notifications.isGranted(),
       ]);
     return toReadiness(
       servicesEnabled,
-      foreground.status,
-      background.status,
+      foreground,
+      background,
+      notificationGranted,
       taskManagerAvailable,
     );
   };
@@ -101,6 +147,7 @@ export function createTrackingService(dependencies: TrackingDependencies) {
   const requestTrackingPermissions = async (): Promise<TrackingReadiness> => {
     const servicesEnabled = await dependencies.location.hasServicesEnabled();
     const taskManagerAvailable = await dependencies.taskManager.isAvailable();
+    const notificationGranted = await dependencies.notifications.request();
     if (!servicesEnabled) {
       const [foreground, background] = await Promise.all([
         dependencies.location.getForegroundPermission(),
@@ -108,8 +155,9 @@ export function createTrackingService(dependencies: TrackingDependencies) {
       ]);
       return toReadiness(
         false,
-        foreground.status,
-        background.status,
+        foreground,
+        background,
+        notificationGranted,
         taskManagerAvailable,
       );
     }
@@ -118,8 +166,9 @@ export function createTrackingService(dependencies: TrackingDependencies) {
     if (foreground.status !== 'granted') {
       return toReadiness(
         true,
-        foreground.status,
-        'denied',
+        foreground,
+        { status: 'denied' },
+        notificationGranted,
         taskManagerAvailable,
       );
     }
@@ -127,8 +176,9 @@ export function createTrackingService(dependencies: TrackingDependencies) {
     const background = await dependencies.location.requestBackgroundPermission();
     return toReadiness(
       true,
-      foreground.status,
-      background.status,
+      foreground,
+      background,
+      notificationGranted,
       taskManagerAvailable,
     );
   };

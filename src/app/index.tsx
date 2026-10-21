@@ -71,7 +71,9 @@ export default function ExperimentScreen() {
   const readinessItems = [
     ['Serviço de localização', experiment.readiness.servicesEnabled],
     ['Permissão durante o uso', experiment.readiness.foregroundGranted],
+    ['Localização precisa', experiment.readiness.foregroundPrecise],
     ['Permissão em segundo plano', experiment.readiness.backgroundGranted],
+    ['Notificação da coleta', experiment.readiness.notificationGranted],
     ['Executor em segundo plano', experiment.readiness.taskManagerAvailable],
   ] as const;
 
@@ -122,7 +124,7 @@ export default function ExperimentScreen() {
                   experiment.readiness.ready && styles.readinessSummaryReady,
                 ]}
               >
-                {experiment.readiness.ready ? '4/4 liberado' : 'ação necessária'}
+                {experiment.readiness.ready ? '6/6 liberado' : 'ação necessária'}
               </Text>
             </View>
             <View style={styles.readinessGrid}>

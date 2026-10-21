@@ -13,6 +13,8 @@ Atualizado em 20/10/2026. Os itens físicos abaixo permanecem **não executados*
 
 - [ ] Tela informa corretamente serviço, primeiro plano, segundo plano e executor.
 - [ ] Permissão em primeiro plano é solicitada antes da permissão em segundo plano.
+- [ ] Localização aproximada não libera o início; a tela exige localização precisa.
+- [ ] No Android 13, a permissão de notificações é solicitada e a prontidão só fica completa após a concessão.
 - [ ] Negar segundo plano impede o início e exibe orientação.
 - [ ] Desligar a localização impede o início e exibe orientação.
 

@@ -59,7 +59,7 @@ describe('background location task', () => {
     } as LocationSample;
     const dependencies: BackgroundTaskDependencies = {
       getActiveSession: async () => session,
-      listSamples: async () => [previous],
+      getLastSampleCapturedAtMs: async () => previous.capturedAtMs,
       getPowerState: async () => ({
         batteryLevel: 0.69,
         batteryState: 1,
@@ -99,7 +99,7 @@ describe('background location task', () => {
         storageReads += 1;
         return session;
       },
-      listSamples: async () => [],
+      getLastSampleCapturedAtMs: async () => null,
       getPowerState: async () => ({
         batteryLevel: 1,
         batteryState: 2,
@@ -114,15 +114,18 @@ describe('background location task', () => {
     expect(storageReads).toBe(0);
   });
 
-  it('records callback errors instead of throwing in the background', async () => {
+  it('persists locations without battery data when battery sampling fails', async () => {
     const diagnostics: string[] = [];
+    const appended: LocationSample[][] = [];
     const handler = createBackgroundTaskHandler({
       getActiveSession: async () => session,
-      listSamples: async () => [],
+      getLastSampleCapturedAtMs: async () => null,
       getPowerState: async () => {
         throw new Error('battery unavailable');
       },
-      appendSamples: async () => undefined,
+      appendSamples: async (samples) => {
+        appended.push([...samples]);
+      },
       recordDiagnostic: async (_source, message) => {
         diagnostics.push(message);
       },
@@ -132,5 +135,58 @@ describe('background location task', () => {
       handler({ data: { locations: [location(1_792_521_008_000)] } }),
     ).resolves.toBeUndefined();
     expect(diagnostics).toEqual(['battery unavailable']);
+    expect(appended[0][0].batteryLevel).toBeNull();
+  });
+
+  it('keeps valid positions when one item in the batch is invalid', async () => {
+    const diagnostics: string[] = [];
+    const appended: LocationSample[][] = [];
+    const invalid = location(1_792_521_009_000);
+    invalid.coords.latitude = Number.NaN;
+    const handler = createBackgroundTaskHandler({
+      getActiveSession: async () => session,
+      getLastSampleCapturedAtMs: async () => null,
+      getPowerState: async () => ({
+        batteryLevel: 0.5,
+        batteryState: 1,
+        lowPowerMode: false,
+      }),
+      appendSamples: async (samples) => {
+        appended.push([...samples]);
+      },
+      recordDiagnostic: async (_source, message) => {
+        diagnostics.push(message);
+      },
+    });
+
+    await handler({
+      data: { locations: [invalid, location(1_792_521_010_000)] },
+    });
+
+    expect(appended[0]).toHaveLength(1);
+    expect(appended[0][0].capturedAtMs).toBe(1_792_521_010_000);
+    expect(diagnostics[0]).toContain('Latitude inválida');
+  });
+
+  it('does not lose valid samples when diagnostic storage is unavailable', async () => {
+    const appended: LocationSample[][] = [];
+    const handler = createBackgroundTaskHandler({
+      getActiveSession: async () => session,
+      getLastSampleCapturedAtMs: async () => null,
+      getPowerState: async () => {
+        throw new Error('battery unavailable');
+      },
+      appendSamples: async (samples) => {
+        appended.push([...samples]);
+      },
+      recordDiagnostic: async () => {
+        throw new Error('diagnostics unavailable');
+      },
+    });
+
+    await expect(
+      handler({ data: { locations: [location(1_792_521_010_000)] } }),
+    ).resolves.toBeUndefined();
+    expect(appended[0]).toHaveLength(1);
   });
 });

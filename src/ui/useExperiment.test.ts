@@ -21,18 +21,23 @@ const makeDependencies = (initialSession: Session | null = activeSession) => {
     getReadiness: async () => ({
       servicesEnabled: true,
       foregroundGranted: true,
+      foregroundPrecise: true,
       backgroundGranted: true,
+      notificationGranted: true,
       taskManagerAvailable: true,
       ready: true,
     }),
     requestPermissions: async () => ({
       servicesEnabled: true,
       foregroundGranted: true,
+      foregroundPrecise: true,
       backgroundGranted: true,
+      notificationGranted: true,
       taskManagerAvailable: true,
       ready: true,
     }),
     getActiveSession: async () => storedSession,
+    getLatestSession: async () => storedSession,
     getSession: async () => storedSession,
     createSession: async (profileId) => {
       events.push('create-session');
@@ -63,7 +68,9 @@ const makeDependencies = (initialSession: Session | null = activeSession) => {
       dependencies.getReadiness = async () => ({
         servicesEnabled: ready,
         foregroundGranted: ready,
+        foregroundPrecise: ready,
         backgroundGranted: ready,
+        notificationGranted: ready,
         taskManagerAvailable: ready,
         ready,
       });
@@ -82,6 +89,35 @@ describe('useExperiment', () => {
     expect(result.current.activeSession).toEqual(activeSession);
     expect(result.current.selectedProfileId).toBe('balanced');
     expect(result.current.sampleCount).toBe(1);
+    expect(fixture.events).toContain('start-tracking');
+  });
+
+  it('restores the latest finished session for export after relaunch', async () => {
+    const finished = { ...activeSession, endedAtMs: 1_792_521_060_000 };
+    const fixture = makeDependencies(null);
+    fixture.dependencies.getLatestSession = async () => finished;
+    const useExperiment = createUseExperiment(fixture.dependencies);
+
+    const { result } = await renderHook(() => useExperiment());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.activeSession).toBeNull();
+    expect(result.current.latestSessionId).toBe(finished.id);
+    expect(result.current.sampleCount).toBe(1);
+  });
+
+  it('restarts a recovered session after missing permissions are granted', async () => {
+    const fixture = makeDependencies();
+    fixture.setReadiness(false);
+    const useExperiment = createUseExperiment(fixture.dependencies);
+    const { result } = await renderHook(() => useExperiment());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.requestPermissions();
+    });
+
+    expect(fixture.events).toContain('start-tracking');
   });
 
   it('locks profile selection while tracking', async () => {
@@ -107,7 +143,7 @@ describe('useExperiment', () => {
     });
 
     expect(fixture.events).toEqual([]);
-    expect(result.current.error).toContain('permissões');
+    expect(result.current.error).toContain('localização');
   });
 
   it('stops tracking and refreshes the final sample count', async () => {
@@ -124,7 +160,7 @@ describe('useExperiment', () => {
       await result.current.stop();
     });
 
-    expect(fixture.events).toEqual(['stop-tracking']);
+    expect(fixture.events).toEqual(['start-tracking', 'stop-tracking']);
     expect(result.current.activeSession).toBeNull();
     expect(result.current.latestSessionId).toBe('session-1');
     expect(result.current.sampleCount).toBe(2);
@@ -142,12 +178,16 @@ describe('useExperiment', () => {
     await act(async () => {
       await result.current.deleteLatest(async () => false);
     });
-    expect(fixture.events).toEqual(['stop-tracking']);
+    expect(fixture.events).toEqual(['start-tracking', 'stop-tracking']);
 
     await act(async () => {
       await result.current.deleteLatest(async () => true);
     });
-    expect(fixture.events).toEqual(['stop-tracking', 'delete-session']);
+    expect(fixture.events).toEqual([
+      'start-tracking',
+      'stop-tracking',
+      'delete-session',
+    ]);
     expect(result.current.latestSessionId).toBeNull();
     expect(result.current.sampleCount).toBe(0);
   });

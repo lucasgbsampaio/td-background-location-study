@@ -7,7 +7,7 @@ import type { LocationSample, Session } from '../domain/types';
 import {
   appendSamples,
   getActiveSession,
-  listSamples,
+  getLastSampleCapturedAtMs,
   recordDiagnostic,
 } from '../storage/sessionRepository';
 import { BACKGROUND_LOCATION_TASK } from './trackingService';
@@ -26,7 +26,7 @@ type TaskManagerGateway = {
 
 export type BackgroundTaskDependencies = {
   getActiveSession(): Promise<Session | null>;
-  listSamples(sessionId: string): Promise<LocationSample[]>;
+  getLastSampleCapturedAtMs(sessionId: string): Promise<number | null>;
   getPowerState(): Promise<BatterySnapshot>;
   appendSamples(samples: readonly LocationSample[]): Promise<void>;
   recordDiagnostic(source: string, message: string): Promise<void>;
@@ -34,7 +34,7 @@ export type BackgroundTaskDependencies = {
 
 const nativeDependencies: BackgroundTaskDependencies = {
   getActiveSession,
-  listSamples,
+  getLastSampleCapturedAtMs,
   getPowerState: Battery.getPowerStateAsync,
   appendSamples,
   recordDiagnostic,
@@ -43,13 +43,24 @@ const nativeDependencies: BackgroundTaskDependencies = {
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+async function safelyRecordDiagnostic(
+  dependencies: BackgroundTaskDependencies,
+  message: string,
+): Promise<void> {
+  try {
+    await dependencies.recordDiagnostic('background-location', message);
+  } catch {
+    // Diagnostics are best-effort and must never interrupt sample persistence.
+  }
+}
+
 export function createBackgroundTaskHandler(
   dependencies: BackgroundTaskDependencies,
 ): TaskHandler {
   return async ({ data, error }) => {
     if (error) {
-      await dependencies.recordDiagnostic(
-        'background-location',
+      await safelyRecordDiagnostic(
+        dependencies,
         error.message ?? 'Erro de localização sem descrição.',
       );
       return;
@@ -62,18 +73,23 @@ export function createBackgroundTaskHandler(
       const session = await dependencies.getActiveSession();
       if (!session) return;
 
-      const [storedSamples, battery] = await Promise.all([
-        dependencies.listSamples(session.id),
-        dependencies.getPowerState(),
-      ]);
-      let previousCapturedAtMs =
-        storedSamples.length > 0
-          ? storedSamples[storedSamples.length - 1].capturedAtMs
-          : undefined;
+      const previous = await dependencies.getLastSampleCapturedAtMs(session.id);
+      let previousCapturedAtMs = previous ?? undefined;
+      let battery: BatterySnapshot | null = null;
+      try {
+        battery = await dependencies.getPowerState();
+      } catch (batteryError) {
+        await safelyRecordDiagnostic(
+          dependencies,
+          errorMessage(batteryError),
+        );
+      }
 
-      const samples = [...locations]
-        .sort((left, right) => left.timestamp - right.timestamp)
-        .map((location) => {
+      const samples: LocationSample[] = [];
+      for (const location of [...locations].sort(
+        (left, right) => left.timestamp - right.timestamp,
+      )) {
+        try {
           const sample = normalizeLocation(
             session.id,
             session.profileId,
@@ -82,12 +98,18 @@ export function createBackgroundTaskHandler(
             previousCapturedAtMs,
           );
           previousCapturedAtMs = sample.capturedAtMs;
-          return sample;
-        });
-      await dependencies.appendSamples(samples);
+          samples.push(sample);
+        } catch (locationError) {
+          await safelyRecordDiagnostic(
+            dependencies,
+            errorMessage(locationError),
+          );
+        }
+      }
+      if (samples.length > 0) await dependencies.appendSamples(samples);
     } catch (taskError) {
-      await dependencies.recordDiagnostic(
-        'background-location',
+      await safelyRecordDiagnostic(
+        dependencies,
         errorMessage(taskError),
       );
     }

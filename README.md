@@ -45,7 +45,7 @@ Com o cabo conectado, confirme antes que `adb devices -l` mostre o aparelho como
 
 ## Uso
 
-1. Abra o aplicativo e toque em **Liberar permissões**.
+1. Abra o aplicativo e toque em **Liberar permissões**. Autorize localização precisa, notificações e, nas Configurações do Android, selecione **Permitir o tempo todo**.
 2. No Android, permita localização precisa durante o uso e depois **Permitir o tempo todo**.
 3. Escolha um perfil e toque em **Iniciar coleta**.
 4. Faça o percurso previsto; o perfil não muda durante a sessão.

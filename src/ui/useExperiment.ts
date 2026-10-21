@@ -17,6 +17,7 @@ import {
   createSession,
   deleteSession,
   getActiveSession,
+  getLatestSession,
   getSession,
   listSamples,
 } from '../storage/sessionRepository';
@@ -25,6 +26,7 @@ export type ExperimentDependencies = {
   getReadiness(): Promise<TrackingReadiness>;
   requestPermissions(): Promise<TrackingReadiness>;
   getActiveSession(): Promise<Session | null>;
+  getLatestSession(): Promise<Session | null>;
   getSession(sessionId: string): Promise<Session | null>;
   createSession(profileId: TrackingProfileId): Promise<Session>;
   listSamples(sessionId: string): Promise<LocationSample[]>;
@@ -38,6 +40,7 @@ const nativeDependencies: ExperimentDependencies = {
   getReadiness: getTrackingReadiness,
   requestPermissions: requestTrackingPermissions,
   getActiveSession,
+  getLatestSession,
   getSession,
   createSession,
   listSamples,
@@ -50,7 +53,9 @@ const nativeDependencies: ExperimentDependencies = {
 const unavailableReadiness: TrackingReadiness = {
   servicesEnabled: false,
   foregroundGranted: false,
+  foregroundPrecise: false,
   backgroundGranted: false,
+  notificationGranted: false,
   taskManagerAvailable: false,
   ready: false,
 };
@@ -79,9 +84,10 @@ export function createUseExperiment(dependencies: ExperimentDependencies) {
       setLoading(true);
       setError(null);
       try {
-        const [nextReadiness, session] = await Promise.all([
+        const [nextReadiness, session, latestSession] = await Promise.all([
           dependencies.getReadiness(),
           dependencies.getActiveSession(),
+          dependencies.getLatestSession(),
         ]);
         setReadiness(nextReadiness);
         setActiveSession(session);
@@ -89,6 +95,15 @@ export function createUseExperiment(dependencies: ExperimentDependencies) {
           setSelectedProfileId(session.profileId);
           setLatestSessionId(session.id);
           setSampleCount((await dependencies.listSamples(session.id)).length);
+          if (nextReadiness.ready) await dependencies.startTracking(session);
+        } else if (latestSession) {
+          setLatestSessionId(latestSession.id);
+          setSampleCount(
+            (await dependencies.listSamples(latestSession.id)).length,
+          );
+        } else {
+          setLatestSessionId(null);
+          setSampleCount(0);
         }
       } catch (cause) {
         captureError('Não foi possível carregar o estado do experimento.', cause);
@@ -120,15 +135,17 @@ export function createUseExperiment(dependencies: ExperimentDependencies) {
       try {
         const next = await dependencies.requestPermissions();
         setReadiness(next);
-        if (!next.ready) {
+        if (next.ready && activeSession) {
+          await dependencies.startTracking(activeSession);
+        } else if (!next.ready) {
           captureError(
-            'Conclua as permissões de localização para iniciar a coleta.',
+            "Conceda localização precisa, selecione 'Permitir o tempo todo' nas Configurações e autorize a notificação da coleta.",
           );
         }
       } catch (cause) {
         captureError('Não foi possível solicitar as permissões.', cause);
       }
-    }, [captureError]);
+    }, [activeSession, captureError]);
 
     const selectProfile = useCallback(
       (profileId: TrackingProfileId) => {
@@ -141,7 +158,7 @@ export function createUseExperiment(dependencies: ExperimentDependencies) {
       setError(null);
       if (!readiness.ready) {
         captureError(
-          'Ative a localização e conceda as permissões antes de iniciar.',
+          "Ative a localização precisa, o acesso 'o tempo todo' e a notificação da coleta antes de iniciar.",
         );
         return;
       }
