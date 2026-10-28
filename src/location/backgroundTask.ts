@@ -89,6 +89,8 @@ export function createBackgroundTaskHandler(
       for (const location of [...locations].sort(
         (left, right) => left.timestamp - right.timestamp,
       )) {
+        if (location.timestamp < session.startedAtMs) continue;
+
         try {
           const sample = normalizeLocation(
             session.id,

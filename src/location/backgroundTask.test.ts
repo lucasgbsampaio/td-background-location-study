@@ -92,6 +92,39 @@ describe('background location task', () => {
     expect(appended[0][0].batteryLevel).toBe(0.69);
   });
 
+  it('discards cached positions captured before the session started', async () => {
+    const appended: LocationSample[][] = [];
+    const handler = createBackgroundTaskHandler({
+      getActiveSession: async () => session,
+      getLastSampleCapturedAtMs: async () => null,
+      getPowerState: async () => ({
+        batteryLevel: 0.84,
+        batteryState: 1,
+        lowPowerMode: false,
+      }),
+      appendSamples: async (samples) => {
+        appended.push([...samples]);
+      },
+      recordDiagnostic: async () => undefined,
+    });
+
+    await handler({
+      data: {
+        locations: [
+          location(session.startedAtMs - 242_000),
+          location(session.startedAtMs + 3_000),
+        ],
+      },
+    });
+
+    expect(appended).toHaveLength(1);
+    expect(appended[0]).toHaveLength(1);
+    expect(appended[0][0]).toMatchObject({
+      capturedAtMs: session.startedAtMs + 3_000,
+      intervalSincePreviousMs: null,
+    });
+  });
+
   it('ignores an empty delivery without touching storage', async () => {
     let storageReads = 0;
     const handler = createBackgroundTaskHandler({
